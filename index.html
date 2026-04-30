@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#6750A4" />
+<title>Comic Story Reader</title>
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E📖%3C/text%3E%3C/svg%3E" />
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E📖%3C/text%3E%3C/svg%3E" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<header>
+  <h1>📖 Comic Story Reader</h1>
+  <p class="tagline">Drop a comic. A warm voice tells the tale.</p>
+</header>
+
+<main>
+  <section id="setup" class="card">
+    <h2>One-time setup</h2>
+    <ol>
+      <li>Get a free key at
+        <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">aistudio.google.com</a>.
+      </li>
+      <li>Paste it below — stored only in your browser, never sent anywhere except Google.</li>
+    </ol>
+    <div class="row">
+      <input id="apiKey" type="password" placeholder="Paste your Gemini API key" autocomplete="off" />
+      <button id="saveKey">Save</button>
+    </div>
+    <p class="muted" id="keyStatus"></p>
+  </section>
+
+  <section class="card">
+    <h2>Voice</h2>
+    <div class="row">
+      <select id="voiceSelect"></select>
+      <button id="testVoice" type="button">Test</button>
+    </div>
+    <label class="row">
+      <span>Pace</span>
+      <input id="rate" type="range" min="0.7" max="1.2" step="0.05" value="0.95" />
+    </label>
+    <label class="row">
+      <span>Pitch</span>
+      <input id="pitch" type="range" min="0.6" max="1.3" step="0.05" value="0.95" />
+    </label>
+  </section>
+
+  <section class="card">
+    <div class="actions">
+      <label class="primary-btn">
+        <input id="pdfInput" type="file" accept="application/pdf" hidden />
+        Open Comic PDF
+      </label>
+      <button id="stopBtn" class="secondary-btn" disabled>Stop</button>
+    </div>
+    <p id="status" class="muted">Pick a comic to begin.</p>
+  </section>
+
+  <section id="stories"></section>
+</main>
+
+<footer>
+  <p class="muted small">
+    Tip on your phone: tap the share icon → <em>Add to Home Screen</em> to use it like an app.
+  </p>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.7.76/pdf.min.mjs" type="module"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
