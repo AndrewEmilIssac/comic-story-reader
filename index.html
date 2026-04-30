@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#6750A4" />
-<title>Comic Story Reader</title>
+<title>Story Reader</title>
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E📖%3C/text%3E%3C/svg%3E" />
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E📖%3C/text%3E%3C/svg%3E" />
@@ -12,11 +12,16 @@
 </head>
 <body>
 <header>
-  <h1>📖 Comic Story Reader</h1>
-  <p class="tagline">Drop a comic. A warm voice tells the tale.</p>
+  <h1>📖 Story Reader</h1>
+  <p class="tagline">Comics, spreadsheets, anything — read aloud in a warm voice.</p>
 </header>
 
 <main>
+  <nav class="mode-tabs" role="tablist">
+    <button class="mode-tab active" data-mode="comic" role="tab">📖 Comic</button>
+    <button class="mode-tab" data-mode="any" role="tab">✨ Anything</button>
+  </nav>
+
   <section id="setup" class="card">
     <h2>One-time setup</h2>
     <ol>
@@ -48,16 +53,60 @@
     </label>
   </section>
 
-  <section class="card">
-    <div class="actions">
-      <label class="primary-btn">
-        <input id="pdfInput" type="file" accept="application/pdf" hidden />
-        Open Comic PDF
-      </label>
-      <button id="stopBtn" class="secondary-btn" disabled>Stop</button>
-    </div>
-    <p id="status" class="muted">Pick a comic to begin.</p>
-  </section>
+  <!-- ---------- Comic mode ---------- -->
+  <div data-pane="comic">
+    <section class="card">
+      <div class="actions">
+        <label class="primary-btn">
+          <input id="pdfInput" type="file" accept="application/pdf" hidden />
+          Open Comic PDF
+        </label>
+        <button id="stopBtn" class="secondary-btn" disabled>Stop</button>
+      </div>
+      <p id="status" class="muted">Pick a comic to begin.</p>
+    </section>
+  </div>
+
+  <!-- ---------- Anything mode ---------- -->
+  <div data-pane="any" hidden>
+    <section class="card">
+      <h2>What should I read?</h2>
+      <div class="sub-tabs" role="tablist">
+        <button class="sub-tab active" data-src="paste" role="tab">📝 Paste text</button>
+        <button class="sub-tab" data-src="file" role="tab">📂 Upload file</button>
+        <button class="sub-tab" data-src="sheet" role="tab">📊 Google Sheet</button>
+      </div>
+
+      <div data-input="paste">
+        <textarea id="anyText" rows="6"
+          placeholder="Paste a long message, an email, an article — anything you want me to read or summarize."></textarea>
+      </div>
+
+      <div data-input="file" hidden>
+        <label class="primary-btn slim">
+          <input id="anyFile" type="file"
+            accept=".txt,.md,.csv,.tsv,.xlsx,.xls,.json,.log" hidden />
+          Choose file (.txt, .md, .csv, .xlsx, .xls, .json…)
+        </label>
+        <p id="anyFileName" class="muted small"></p>
+      </div>
+
+      <div data-input="sheet" hidden>
+        <input id="anySheet" type="url"
+          placeholder="https://docs.google.com/spreadsheets/d/..." />
+        <p class="muted small">
+          The sheet must be shared as <em>Anyone with the link can view</em>.
+        </p>
+      </div>
+
+      <div class="actions" style="margin-top:14px">
+        <button id="readAsIs" class="primary-btn">🔊 Read as-is</button>
+        <button id="summarize" class="primary-btn">✨ Cool summary</button>
+        <button id="stopBtn2" class="secondary-btn" disabled>Stop</button>
+      </div>
+      <p id="status2" class="muted">Choose how you want to feed me content.</p>
+    </section>
+  </div>
 
   <section id="stories"></section>
 </main>
@@ -68,6 +117,8 @@
   </p>
 </footer>
 
+<!-- SheetJS for Excel parsing -->
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.7.76/pdf.min.mjs" type="module"></script>
 <script type="module" src="app.js"></script>
 </body>

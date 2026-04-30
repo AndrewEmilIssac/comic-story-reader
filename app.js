@@ -1,6 +1,6 @@
-// Comic Story Reader — front-end logic
-// Uses Gemini 2.0 Flash for vision + the browser's built-in speech synth
-// for warm narration. PWA-ready: installable on Android & iOS.
+// Story Reader — front-end logic
+// Comic mode: PDF → Gemini vision → story → warm TTS
+// Anything mode: text / file / Google Sheet → optional Gemini summary → warm TTS
 
 import * as pdfjsLib from "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.7.76/pdf.min.mjs";
 pdfjsLib.GlobalWorkerOptions.workerSrc =
@@ -8,12 +8,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc =
 
 const $ = (id) => document.getElementById(id);
 const KEY_STORE = "gemini_api_key";
-// gemini-2.5-flash has a more generous free tier than 2.0-flash and is
-// still excellent at vision. If you upgrade to a paid plan you can switch
-// back to gemini-2.0-flash or gemini-2.5-pro for higher quality.
 const GEMINI_MODEL = "gemini-2.5-flash";
-// Min seconds between page requests to stay under free-tier RPM limits.
-// Gemini 2.5 Flash free tier ≈ 10 RPM → 6.5s gives a small safety margin.
 const MIN_REQUEST_INTERVAL_MS = 6500;
 const VOICE_STORE = "tts_voice_name";
 const RATE_STORE = "tts_rate";
@@ -27,6 +22,22 @@ narration as quoted speech. Do NOT list panels or use labels like
 "Panel 1" — tell the story smoothly in 3 to 6 sentences, as if reading a
 bedtime tale. If the page is a cover or has almost no content, give one
 short atmospheric sentence.`;
+
+const SUMMARY_PROMPT = `You are a warm, witty friend catching someone up
+on what they missed. The user is about to share content — it could be an
+email, an article, a long message, or a spreadsheet. Tell them what it
+says in a cool, friendly, conversational style — like you're explaining
+it over coffee. Keep it punchy: 4 to 8 sentences. Highlight what's
+interesting or important, mention key numbers naturally if it's tabular
+data, and skip the boring filler. Do NOT start with "Here's a summary"
+or "This document" — just dive in like you're telling a friend.
+
+Content to summarize:
+"""
+{TEXT}
+"""`;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- API key ----------
 const apiKeyInput = $("apiKey");
@@ -56,7 +67,6 @@ pitchInput.value = localStorage.getItem(PITCH_STORE) || "0.95";
 rateInput.oninput = () => localStorage.setItem(RATE_STORE, rateInput.value);
 pitchInput.oninput = () => localStorage.setItem(PITCH_STORE, pitchInput.value);
 
-// "Warm" voices we prefer when available — these sound best for narration.
 const WARM_HINTS = [
   "Aria", "Jenny", "Davis", "Guy", "Ryan", "Samantha", "Daniel",
   "Karen", "Moira", "Tessa", "Serena", "Google UK English Female",
@@ -92,12 +102,12 @@ voiceSelect.onchange = () =>
   localStorage.setItem(VOICE_STORE, voiceSelect.value);
 
 $("testVoice").onclick = () =>
-  speak("This is how I will read your comic. Cosy and clear.");
+  speak("This is how I will read your story. Cosy and clear.");
 
 // ---------- Speech ----------
 let stopRequested = false;
 
-function speak(text) {
+function speakOne(text) {
   return new Promise((resolve) => {
     if (!text) return resolve();
     const u = new SpeechSynthesisUtterance(text);
@@ -113,7 +123,64 @@ function speak(text) {
   });
 }
 
-// ---------- PDF → narration ----------
+// Chunk long text by sentence so the browser TTS doesn't truncate it,
+// and so the user can stop more responsively.
+function chunkForSpeech(text, maxLen = 220) {
+  const sentences = text.replace(/\s+/g, " ").trim().match(/[^.!?…]+[.!?…]*\s*/g) || [text];
+  const chunks = [];
+  let buf = "";
+  for (const s of sentences) {
+    if ((buf + s).length > maxLen && buf) {
+      chunks.push(buf.trim());
+      buf = s;
+    } else {
+      buf += s;
+    }
+  }
+  if (buf.trim()) chunks.push(buf.trim());
+  return chunks;
+}
+
+async function speak(text) {
+  const chunks = chunkForSpeech(text);
+  for (const c of chunks) {
+    if (stopRequested) return;
+    await speakOne(c);
+  }
+}
+
+// ---------- Mode tabs ----------
+const modeTabs = document.querySelectorAll(".mode-tab");
+const panes = {
+  comic: document.querySelector('[data-pane="comic"]'),
+  any: document.querySelector('[data-pane="any"]'),
+};
+modeTabs.forEach((btn) => {
+  btn.onclick = () => {
+    modeTabs.forEach((b) => b.classList.toggle("active", b === btn));
+    const m = btn.dataset.mode;
+    panes.comic.hidden = m !== "comic";
+    panes.any.hidden = m !== "any";
+  };
+});
+
+// ---------- Sub-tabs (Anything mode) ----------
+const subTabs = document.querySelectorAll(".sub-tab");
+const inputPanes = {
+  paste: document.querySelector('[data-input="paste"]'),
+  file: document.querySelector('[data-input="file"]'),
+  sheet: document.querySelector('[data-input="sheet"]'),
+};
+let currentSrc = "paste";
+subTabs.forEach((btn) => {
+  btn.onclick = () => {
+    subTabs.forEach((b) => b.classList.toggle("active", b === btn));
+    currentSrc = btn.dataset.src;
+    Object.entries(inputPanes).forEach(([k, el]) => (el.hidden = k !== currentSrc));
+  };
+});
+
+// ---------- Comic mode ----------
 const pdfInput = $("pdfInput");
 const status = $("status");
 const stories = $("stories");
@@ -141,7 +208,6 @@ pdfInput.onchange = async () => {
     for (let i = 1; i <= pdf.numPages; i++) {
       if (stopRequested) break;
 
-      // Throttle: stay under Gemini free-tier RPM
       const wait = MIN_REQUEST_INTERVAL_MS - (Date.now() - lastRequestAt);
       if (i > 1 && wait > 0) {
         for (let s = Math.ceil(wait / 1000); s > 0 && !stopRequested; s--) {
@@ -154,9 +220,12 @@ pdfInput.onchange = async () => {
       status.textContent = `Reading page ${i} of ${pdf.numPages}…`;
       const png = await renderPageToPng(pdf, i);
       lastRequestAt = Date.now();
-      const story = await narrateWithRetry(png, key);
+      const story = await callGeminiWithRetry(
+        () => narratePage(png, key),
+        (m) => (status.textContent = m)
+      );
       if (!story) continue;
-      addStoryCard(i, story);
+      addStoryCard(`Page ${i}`, story);
       if (stopRequested) break;
       status.textContent = `Narrating page ${i}…`;
       await speak(story);
@@ -170,12 +239,7 @@ pdfInput.onchange = async () => {
   }
 };
 
-stopBtn.onclick = () => {
-  stopRequested = true;
-  speechSynthesis.cancel();
-  status.textContent = "Stopped.";
-  stopBtn.disabled = true;
-};
+stopBtn.onclick = () => stopAll(status);
 
 async function renderPageToPng(pdf, pageNum) {
   const page = await pdf.getPage(pageNum);
@@ -203,28 +267,130 @@ function blobToBase64(blob) {
   });
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// ---------- Anything mode ----------
+const anyText = $("anyText");
+const anyFile = $("anyFile");
+const anyFileName = $("anyFileName");
+const anySheet = $("anySheet");
+const status2 = $("status2");
+const stopBtn2 = $("stopBtn2");
 
-async function narrate(pngBase64, apiKey) {
+anyFile.onchange = () => {
+  const f = anyFile.files?.[0];
+  anyFileName.textContent = f ? `Selected: ${f.name}` : "";
+};
+
+$("readAsIs").onclick = () => runAnything(false);
+$("summarize").onclick = () => runAnything(true);
+stopBtn2.onclick = () => stopAll(status2);
+
+async function runAnything(doSummarize) {
+  if (doSummarize && !localStorage.getItem(KEY_STORE)) {
+    status2.textContent = "Paste your Gemini API key first ↑";
+    return;
+  }
+
+  stopRequested = false;
+  stopBtn2.disabled = false;
+  status2.textContent = "Gathering content…";
+
+  try {
+    let text = "";
+    let label = "Reading";
+
+    if (currentSrc === "paste") {
+      text = anyText.value.trim();
+      label = "Pasted text";
+      if (!text) throw new Error("Paste some text first.");
+    } else if (currentSrc === "file") {
+      const f = anyFile.files?.[0];
+      if (!f) throw new Error("Choose a file first.");
+      label = f.name;
+      text = await extractTextFromFile(f);
+    } else if (currentSrc === "sheet") {
+      const url = anySheet.value.trim();
+      if (!url) throw new Error("Paste a Google Sheet URL first.");
+      label = "Google Sheet";
+      text = await fetchGoogleSheet(url);
+    }
+
+    if (!text || !text.trim()) throw new Error("No readable text found.");
+
+    let toSpeak = text;
+    if (doSummarize) {
+      status2.textContent = "Crafting a cool summary…";
+      const key = localStorage.getItem(KEY_STORE);
+      const truncated = text.length > 60_000 ? text.slice(0, 60_000) + "\n…(truncated)" : text;
+      toSpeak = await callGeminiWithRetry(
+        () => summarizeText(truncated, key),
+        (m) => (status2.textContent = m)
+      );
+      if (!toSpeak) throw new Error("Summary came back empty.");
+    }
+
+    addStoryCard(doSummarize ? `✨ Summary — ${label}` : `🔊 ${label}`, toSpeak);
+    status2.textContent = "Narrating…";
+    await speak(toSpeak);
+    if (!stopRequested) status2.textContent = "Done. 📖";
+  } catch (e) {
+    console.error(e);
+    status2.textContent = `Error: ${e.message}`;
+  } finally {
+    stopBtn2.disabled = true;
+  }
+}
+
+// File → text
+async function extractTextFromFile(file) {
+  const name = file.name.toLowerCase();
+  const ext = name.slice(name.lastIndexOf("."));
+
+  if ([".xlsx", ".xls", ".csv", ".tsv"].includes(ext)) {
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf, { type: "array" });
+    const parts = [];
+    for (const sheetName of wb.SheetNames) {
+      const sheet = wb.Sheets[sheetName];
+      const csv = XLSX.utils.sheet_to_csv(sheet, { blankrows: false });
+      if (csv.trim()) parts.push(`# Sheet: ${sheetName}\n${csv}`);
+    }
+    return parts.join("\n\n");
+  }
+  // .txt, .md, .json, .log, anything else text-ish
+  return await file.text();
+}
+
+// Google Sheet URL → CSV text
+async function fetchGoogleSheet(url) {
+  const m = url.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  if (!m) throw new Error("That doesn't look like a Google Sheets URL.");
+  const id = m[1];
+  const gidMatch = url.match(/[#&?]gid=([0-9]+)/);
+  const gid = gidMatch ? gidMatch[1] : "0";
+  const csvUrl = `https://docs.google.com/spreadsheets/d/${id}/export?format=csv&gid=${gid}`;
+  const res = await fetch(csvUrl);
+  if (!res.ok) {
+    throw new Error(
+      `Couldn't fetch the sheet (HTTP ${res.status}). Make sure it's shared as "Anyone with the link can view".`
+    );
+  }
+  const text = await res.text();
+  if (text.trim().startsWith("<!DOCTYPE")) {
+    throw new Error('Sheet is not public. Share it as "Anyone with the link can view".');
+  }
+  return text;
+}
+
+// ---------- Gemini calls ----------
+async function geminiGenerate(parts, apiKey, opts = {}) {
   const url =
     `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=` +
     encodeURIComponent(apiKey);
   const body = {
-    contents: [
-      {
-        role: "user",
-        parts: [
-          { text: NARRATOR_PROMPT },
-          { inline_data: { mime_type: "image/png", data: pngBase64 } },
-        ],
-      },
-    ],
+    contents: [{ role: "user", parts }],
     generationConfig: {
-      temperature: 0.8,
-      maxOutputTokens: 800,
-      // Disable "thinking" on 2.5 models — otherwise the model burns the
-      // whole output budget on hidden reasoning and the story comes back
-      // truncated to a few words.
+      temperature: opts.temperature ?? 0.8,
+      maxOutputTokens: opts.maxOutputTokens ?? 800,
       thinkingConfig: { thinkingBudget: 0 },
     },
   };
@@ -240,41 +406,68 @@ async function narrate(pngBase64, apiKey) {
     throw err;
   }
   const data = await res.json();
-  const parts = data?.candidates?.[0]?.content?.parts || [];
-  return parts.map((p) => p.text || "").join(" ").trim();
+  const out = data?.candidates?.[0]?.content?.parts || [];
+  return out.map((p) => p.text || "").join(" ").trim();
 }
 
-// Auto-retry on 429 (rate limit), 503 (overloaded), 500 with backoff.
-async function narrateWithRetry(pngBase64, apiKey) {
-  const delays = [10000, 20000, 40000, 60000]; // 10s, 20s, 40s, 60s
+function narratePage(pngBase64, apiKey) {
+  return geminiGenerate(
+    [
+      { text: NARRATOR_PROMPT },
+      { inline_data: { mime_type: "image/png", data: pngBase64 } },
+    ],
+    apiKey
+  );
+}
+
+function summarizeText(text, apiKey) {
+  return geminiGenerate(
+    [{ text: SUMMARY_PROMPT.replace("{TEXT}", text) }],
+    apiKey,
+    { temperature: 0.85, maxOutputTokens: 600 }
+  );
+}
+
+// Generic retry wrapper for Gemini calls.
+async function callGeminiWithRetry(fn, onStatus) {
+  const delays = [10000, 20000, 40000, 60000];
   for (let attempt = 0; ; attempt++) {
     try {
-      return await narrate(pngBase64, apiKey);
+      return await fn();
     } catch (e) {
       const transient = e.status === 429 || e.status === 503 || e.status === 500;
       if (!transient || attempt >= delays.length || stopRequested) throw e;
       const wait = delays[attempt];
       const label = e.status === 429 ? "Rate limited" : "Gemini busy";
       for (let s = Math.ceil(wait / 1000); s > 0 && !stopRequested; s--) {
-        status.textContent = `${label} — retrying in ${s}s…`;
+        onStatus?.(`${label} — retrying in ${s}s…`);
         await sleep(1000);
       }
     }
   }
 }
 
-function addStoryCard(pageNum, story) {
+// ---------- Shared UI ----------
+function addStoryCard(label, body) {
   const div = document.createElement("div");
   div.className = "story-card";
-  const label = document.createElement("span");
-  label.className = "label";
-  label.textContent = `Page ${pageNum}`;
-  const body = document.createElement("div");
-  body.textContent = story;
-  div.appendChild(label);
-  div.appendChild(body);
+  const lab = document.createElement("span");
+  lab.className = "label";
+  lab.textContent = label;
+  const txt = document.createElement("div");
+  txt.textContent = body;
+  div.appendChild(lab);
+  div.appendChild(txt);
   stories.appendChild(div);
   div.scrollIntoView({ behavior: "smooth", block: "end" });
+}
+
+function stopAll(statusEl) {
+  stopRequested = true;
+  speechSynthesis.cancel();
+  if (statusEl) statusEl.textContent = "Stopped.";
+  stopBtn.disabled = true;
+  stopBtn2.disabled = true;
 }
 
 // ---------- PWA ----------

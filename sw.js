@@ -1,7 +1,7 @@
 // Minimal service worker — caches the app shell so the UI loads offline.
 // (Narration still requires internet because Gemini is a cloud API.)
 
-const CACHE = "comic-reader-v1";
+const CACHE = "story-reader-v2";
 const SHELL = [
   "./",
   "./index.html",

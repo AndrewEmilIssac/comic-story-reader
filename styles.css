@@ -41,6 +41,76 @@ main {
   padding: 16px;
 }
 
+/* Mode tabs (Comic vs Anything) */
+.mode-tabs {
+  display: flex;
+  gap: 6px;
+  background: var(--surface);
+  padding: 6px;
+  border-radius: 999px;
+  box-shadow: var(--shadow);
+  margin-bottom: 16px;
+}
+.mode-tab {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  padding: 10px 14px;
+  border-radius: 999px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mode-tab.active {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* Sub tabs inside Anything mode */
+.sub-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.sub-tab {
+  flex: 1 1 auto;
+  background: var(--accent-soft);
+  border: none;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 14px;
+}
+.sub-tab.active {
+  background: var(--accent);
+  color: #fff;
+}
+
+textarea {
+  width: 100%;
+  font: inherit;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid #d8d3df;
+  background: #fff;
+  color: var(--ink);
+  resize: vertical;
+  min-height: 120px;
+  font-family: Georgia, serif;
+}
+textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.primary-btn.slim {
+  display: inline-block;
+  padding: 10px 14px;
+  font-size: 14px;
+  width: 100%;
+  text-align: center;
+}
+
 .card {
   background: var(--surface);
   border-radius: var(--radius);
@@ -145,5 +215,5 @@ footer {
     --accent-soft: #3a3447;
     --shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
   }
-  input, select { background: #2f2c37; border-color: #3a3447; color: var(--ink); }
+  input, select, textarea { background: #2f2c37; border-color: #3a3447; color: var(--ink); }
 }
